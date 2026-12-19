@@ -27,7 +27,7 @@ VALUES
 ('CIS221', 'Database Systems', 3),
 ('CIS315', 'Web Development', 3);
 
-سINSERT INTO sections
+INSERT INTO sections
 (section_number, course_id, instructor_id, capacity)
 VALUES
 ('1', 1, 2, 30),
