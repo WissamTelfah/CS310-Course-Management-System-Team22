@@ -1,0 +1,7 @@
+.idea/
+*.iml
+target/
+
+*.db-journal
+*.db-wal
+*.db-shm
