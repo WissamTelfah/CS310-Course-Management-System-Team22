@@ -8,6 +8,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
 
 public class DatabaseManager {
 
@@ -220,4 +223,245 @@ public class DatabaseManager {
         }
         return sections;
     }
+
+    // ==================== Member 3: Department Methods ====================
+
+    List<Department> listDepartments() throws SQLException {
+        String sql = "SELECT department_id, department_name FROM departments ORDER BY department_name";
+        List<Department> departments = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) departments.add(new Department(rs.getInt("department_id"), rs.getString("department_name")));
+        }
+        return departments;
+    }
+
+    Department createDepartment(String departmentName) throws SQLException {
+        requireText(departmentName, "Department name");
+        String sql = "INSERT INTO departments (department_name) VALUES (?)";
+        try (PreparedStatement ps = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, departmentName.trim()); ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) return new Department(keys.getInt(1), departmentName.trim());
+            }
+        }
+        throw new SQLException("Could not retrieve the new department ID.");
+    }
+
+    void renameDepartment(int departmentId, String newName) throws SQLException {
+        requireText(newName, "Department name");
+        try (PreparedStatement ps = connection.prepareStatement("UPDATE departments SET department_name = ? WHERE department_id = ?")) {
+            ps.setString(1, newName.trim()); ps.setInt(2, departmentId);
+            if (ps.executeUpdate() != 1) throw new SQLException("Department not found: " + departmentId);
+        }
+    }
+
+    void deleteDepartment(int departmentId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("DELETE FROM departments WHERE department_id = ?")) {
+            ps.setInt(1, departmentId);
+            if (ps.executeUpdate() != 1) throw new SQLException("Department not found or still referenced by courses.");
+        }
+    }
+
+    // ==================== Member 3: Course Methods ====================
+
+    List<Course> listCourses() throws SQLException {
+        String sql = """
+                SELECT c.course_id, c.course_code, c.course_name,
+                       d.department_id, d.department_name
+                FROM courses c JOIN departments d ON d.department_id = c.department_id
+                ORDER BY c.course_code
+                """;
+        List<Course> courses = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) courses.add(courseFromRow(rs));
+        }
+        return courses;
+    }
+
+    Course createCourse(String courseCode, String courseName, int departmentId) throws SQLException {
+        requireText(courseCode, "Course code"); requireText(courseName, "Course name");
+        String sql = "INSERT INTO courses (course_code, course_name, department_id) VALUES (?, ?, ?)";
+        try (PreparedStatement ps = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, courseCode.trim()); ps.setString(2, courseName.trim()); ps.setInt(3, departmentId); ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) return findCourse(keys.getInt(1)).orElseThrow(() -> new SQLException("Created course could not be read."));
+            }
+        }
+        throw new SQLException("Could not retrieve the new course ID.");
+    }
+
+    void updateCourse(Course course) throws SQLException {
+        if (course == null) throw new IllegalArgumentException("Course is required.");
+        String sql = "UPDATE courses SET course_code = ?, course_name = ?, department_id = ? WHERE course_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, course.getCourseCode()); ps.setString(2, course.getCourseName());
+            ps.setInt(3, course.getDepartment().getDepartmentId()); ps.setInt(4, course.getCourseId());
+            if (ps.executeUpdate() != 1) throw new SQLException("Course not found: " + course.getCourseId());
+        }
+    }
+
+    void deleteCourse(int courseId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("DELETE FROM courses WHERE course_id = ?")) {
+            ps.setInt(1, courseId);
+            if (ps.executeUpdate() != 1) throw new SQLException("Course not found or still has sections.");
+        }
+    }
+
+    private Optional<Course> findCourse(int courseId) throws SQLException {
+        String sql = """
+                SELECT c.course_id, c.course_code, c.course_name, d.department_id, d.department_name
+                FROM courses c JOIN departments d ON d.department_id = c.department_id
+                WHERE c.course_id = ?
+                """;
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, courseId);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next() ? Optional.of(courseFromRow(rs)) : Optional.empty(); }
+        }
+    }
+
+    private Course courseFromRow(ResultSet rs) throws SQLException {
+        Department department = new Department(rs.getInt("department_id"), rs.getString("department_name"));
+        return new Course(rs.getInt("course_id"), rs.getString("course_code"), rs.getString("course_name"), department);
+    }
+
+    // ==================== Member 3: Section Methods ====================
+
+    List<Section> listSections() throws SQLException {
+        String sql = "SELECT section_id FROM sections ORDER BY section_id";
+        List<Section> sections = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) findSection(rs.getInt("section_id")).ifPresent(sections::add);
+        }
+        return sections;
+    }
+
+    Optional<Section> findSection(int sectionId) throws SQLException {
+        String sql = """
+                SELECT s.section_id, s.section_number, s.capacity,
+                       c.course_id, c.course_code, c.course_name,
+                       d.department_id, d.department_name,
+                       i.user_id AS instructor_id, i.full_name AS instructor_name, i.username AS instructor_username
+                FROM sections s
+                JOIN courses c ON c.course_id = s.course_id
+                JOIN departments d ON d.department_id = c.department_id
+                JOIN users i ON i.user_id = s.instructor_id AND i.role = 'INSTRUCTOR'
+                WHERE s.section_id = ?
+                """;
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, sectionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return Optional.empty();
+                Department department = new Department(rs.getInt("department_id"), rs.getString("department_name"));
+                Course course = new Course(rs.getInt("course_id"), rs.getString("course_code"), rs.getString("course_name"), department);
+                Instructor instructor = new Instructor(rs.getInt("instructor_id"), rs.getString("instructor_name"), rs.getString("instructor_username"));
+                List<Schedule> meetings = loadMeetings(sectionId);
+                if (meetings.isEmpty()) throw new SQLException("Section " + sectionId + " has no schedule meetings.");
+                return Optional.of(new Section(rs.getInt("section_id"), rs.getString("section_number"), course, instructor, rs.getInt("capacity"), meetings));
+            }
+        }
+    }
+
+    Section createSection(String sectionNumber, int courseId, int instructorId, int capacity, List<Schedule> meetings) throws SQLException {
+        validateSectionInput(sectionNumber, capacity, meetings);
+        validateInstructor(instructorId);
+        int sectionId;
+        beginWrite();
+        try {
+            String sql = "INSERT INTO sections (section_number, course_id, instructor_id, capacity) VALUES (?, ?, ?, ?)";
+            try (PreparedStatement ps = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, sectionNumber.trim()); ps.setInt(2, courseId); ps.setInt(3, instructorId); ps.setInt(4, capacity); ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (!keys.next()) throw new SQLException("Could not retrieve the new section ID.");
+                    sectionId = keys.getInt(1);
+                }
+            }
+            insertMeetings(sectionId, meetings);
+            commit();
+        } catch (SQLException | RuntimeException e) {
+            rollback();
+            throw e;
+        }
+        return findSection(sectionId).orElseThrow(() -> new SQLException("Created section could not be read."));
+    }
+
+    void updateSection(Section section) throws SQLException {
+        if (section == null) throw new IllegalArgumentException("Section is required.");
+        validateSectionInput(section.getSectionNumber(), section.getCapacity(), section.getMeetings());
+        validateInstructor(section.getInstructor().getUserId());
+        beginWrite();
+        try {
+            int enrolled = countEnrollments(section.getSectionId());
+            if (section.getCapacity() < enrolled) throw new IllegalArgumentException("Capacity cannot be less than the current enrollment count (" + enrolled + ").");
+            String sql = "UPDATE sections SET section_number = ?, course_id = ?, instructor_id = ?, capacity = ? WHERE section_id = ?";
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setString(1, section.getSectionNumber()); ps.setInt(2, section.getCourse().getCourseId());
+                ps.setInt(3, section.getInstructor().getUserId()); ps.setInt(4, section.getCapacity()); ps.setInt(5, section.getSectionId());
+                if (ps.executeUpdate() != 1) throw new SQLException("Section not found: " + section.getSectionId());
+            }
+            try (PreparedStatement ps = connection.prepareStatement("DELETE FROM schedules WHERE section_id = ?")) { ps.setInt(1, section.getSectionId()); ps.executeUpdate(); }
+            insertMeetings(section.getSectionId(), section.getMeetings());
+            commit();
+        } catch (SQLException | RuntimeException e) { rollback(); throw e; }
+    }
+
+    void deleteSection(int sectionId) throws SQLException {
+        beginWrite();
+        try {
+            if (countEnrollments(sectionId) > 0) throw new IllegalStateException("Cannot delete a section while students are enrolled.");
+            try (PreparedStatement ps = connection.prepareStatement("DELETE FROM sections WHERE section_id = ?")) {
+                ps.setInt(1, sectionId);
+                if (ps.executeUpdate() != 1) throw new SQLException("Section not found: " + sectionId);
+            }
+            commit();
+        } catch (SQLException | RuntimeException e) { rollback(); throw e; }
+    }
+
+    private void validateInstructor(int instructorId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT 1 FROM users WHERE user_id = ? AND role = 'INSTRUCTOR'")) {
+            ps.setInt(1, instructorId);
+            try (ResultSet rs = ps.executeQuery()) { if (!rs.next()) throw new IllegalArgumentException("Selected user is not a valid instructor."); }
+        }
+    }
+
+    private void validateSectionInput(String number, int capacity, List<Schedule> meetings) {
+        requireText(number, "Section number");
+        if (capacity <= 0) throw new IllegalArgumentException("Capacity must be positive.");
+        if (meetings == null || meetings.isEmpty() || meetings.stream().anyMatch(m -> m == null)) throw new IllegalArgumentException("At least one valid schedule meeting is required.");
+    }
+
+    private void insertMeetings(int sectionId, List<Schedule> meetings) throws SQLException {
+        String sql = "INSERT INTO schedules (section_id, day_of_week, start_time, end_time, class_room) VALUES (?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            for (Schedule meeting : meetings) {
+                ps.setInt(1, sectionId); ps.setString(2, meeting.getDay().name());
+                ps.setString(3, meeting.getStartTime().toString()); ps.setString(4, meeting.getEndTime().toString());
+                ps.setString(5, meeting.getClassroom()); ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private List<Schedule> loadMeetings(int sectionId) throws SQLException {
+        String sql = "SELECT day_of_week, start_time, end_time, class_room FROM schedules WHERE section_id = ? ORDER BY day_of_week, start_time";
+        List<Schedule> meetings = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, sectionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) meetings.add(new Schedule(DayOfWeek.valueOf(rs.getString("day_of_week")),
+                        LocalTime.parse(rs.getString("start_time")), LocalTime.parse(rs.getString("end_time")), rs.getString("class_room")));
+            }
+        }
+        return meetings;
+    }
+
+    private int countEnrollments(int sectionId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT COUNT(*) FROM enrollments WHERE section_id = ?")) {
+            ps.setInt(1, sectionId); try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getInt(1); }
+        }
+    }
+
+    private static void requireText(String value, String field) {
+        if (value == null || value.isBlank()) throw new IllegalArgumentException(field + " cannot be empty.");
+    }
+
 }
