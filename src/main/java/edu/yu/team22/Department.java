@@ -12,5 +12,6 @@ public class Department {
     }
     public int getDepartmentId() { return departmentId; }
     public String getDepartmentName() { return departmentName; }
+    public String getName() { return getDepartmentName(); }
     @Override public String toString() { return departmentName; }
 }

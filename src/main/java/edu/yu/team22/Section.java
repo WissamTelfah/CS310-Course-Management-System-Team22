@@ -29,5 +29,6 @@ public class Section {
     public Instructor getInstructor() { return instructor; }
     public int getCapacity() { return capacity; }
     public List<Schedule> getMeetings() { return meetings; }
+    public String getNumber() { return getSectionNumber(); }
     @Override public String toString() { return course.getCourseCode() + " - Section " + sectionNumber; }
 }

@@ -18,5 +18,7 @@ public class Course {
     public String getCourseCode() { return courseCode; }
     public String getCourseName() { return courseName; }
     public Department getDepartment() { return department; }
+    public String getCode() { return getCourseCode(); }
+    public String getTitle() { return getCourseName(); }
     @Override public String toString() { return courseCode + " - " + courseName; }
 }

@@ -324,6 +324,16 @@ public class DatabaseManager {
         return new Course(rs.getInt("course_id"), rs.getString("course_code"), rs.getString("course_name"), department);
     }
 
+    // UML-compatible overloads; existing callers retain their original methods.
+    Course createCourse(String code, String title, Department department) throws SQLException {
+        if (department == null) throw new IllegalArgumentException("Department is required.");
+        return createCourse(code, title, department.getDepartmentId());
+    }
+
+    void updateCourse(int courseId, String code, String title, Department department) throws SQLException {
+        updateCourse(new Course(courseId, code, title, department));
+    }
+
     // ==================== Member 3: Section Methods ====================
 
     List<Section> listSections() throws SQLException {
@@ -402,6 +412,22 @@ public class DatabaseManager {
             insertMeetings(section.getSectionId(), section.getMeetings());
             commit();
         } catch (SQLException | RuntimeException e) { rollback(); throw e; }
+    }
+
+    Section createSection(Course course, String number, Instructor instructor,
+                          int capacity, List<Schedule> meetings) throws SQLException {
+        if (course == null || instructor == null) {
+            throw new IllegalArgumentException("Course and instructor are required.");
+        }
+        return createSection(number, course.getCourseId(), instructor.getUserId(), capacity, meetings);
+    }
+
+    void updateSection(int sectionId, Instructor instructor, int capacity,
+                       List<Schedule> meetings) throws SQLException {
+        Section existing = findSection(sectionId)
+                .orElseThrow(() -> new SQLException("Section not found: " + sectionId));
+        updateSection(new Section(sectionId, existing.getNumber(), existing.getCourse(),
+                instructor, capacity, meetings));
     }
 
     void deleteSection(int sectionId) throws SQLException {
