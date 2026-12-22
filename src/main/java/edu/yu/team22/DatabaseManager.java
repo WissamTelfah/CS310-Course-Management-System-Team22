@@ -77,7 +77,7 @@ public class DatabaseManager {
         }
     }
 
-    // ==================== Member 4: Registration Methods ====================
+    //  Registration Methods 
 
     int availableSeats(int sectionId) throws SQLException {
         String sql = """
@@ -224,7 +224,7 @@ public class DatabaseManager {
         return sections;
     }
 
-    // ==================== Member 3: Department Methods ====================
+    //  Department Methods 
 
     List<Department> listDepartments() throws SQLException {
         String sql = "SELECT department_id, department_name FROM departments ORDER BY department_name";
@@ -262,7 +262,7 @@ public class DatabaseManager {
         }
     }
 
-    // ==================== Member 3: Course Methods ====================
+    // Course Methods 
 
     List<Course> listCourses() throws SQLException {
         String sql = """
@@ -334,7 +334,7 @@ public class DatabaseManager {
         updateCourse(new Course(courseId, code, title, department));
     }
 
-    // ==================== Member 3: Section Methods ====================
+    //  Section Methods 
 
     List<Section> listSections() throws SQLException {
         String sql = "SELECT section_id FROM sections ORDER BY section_id";
@@ -489,7 +489,7 @@ public class DatabaseManager {
     private static void requireText(String value, String field) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(field + " cannot be empty.");
     }
-    // ==================== Member 2: Account Methods ====================
+    //  Account Methods 
 
     private User readAccount(ResultSet rs) throws SQLException {
         int id = rs.getInt("user_id");
