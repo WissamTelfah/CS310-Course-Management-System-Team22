@@ -463,5 +463,132 @@ public class DatabaseManager {
     private static void requireText(String value, String field) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(field + " cannot be empty.");
     }
+    // ==================== Member 2: Account Methods ====================
 
+    private User readAccount(ResultSet rs) throws SQLException {
+        int id = rs.getInt("user_id");
+        String name = rs.getString("full_name");
+        String username = rs.getString("username");
+
+        return switch (rs.getString("role")) {
+            case "STUDENT" -> new Student(id, name, username);
+            case "INSTRUCTOR" -> new Instructor(id, name, username);
+            case "ADMIN" -> new Admin(id, name, username);
+            default -> throw new SQLException("Invalid account role");
+        };
+    }
+
+    java.util.Optional<User> authenticateAccount(
+            String username, char[] password) throws SQLException {
+
+        if (username == null || username.isBlank()
+                || password == null || password.length == 0) {
+            return java.util.Optional.empty();
+        }
+
+        String sql = """
+                SELECT user_id, full_name, username, role
+                FROM users WHERE username = ? AND password = ?
+                """;
+
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, username.strip());
+            ps.setString(2, new String(password));
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return java.util.Optional.of(readAccount(rs));
+                }
+                return java.util.Optional.empty();
+            }
+        }
+    }
+
+    List<User> listUsers() throws SQLException {
+        List<User> users = new ArrayList<>();
+
+        String sql = """
+                SELECT user_id, full_name, username, role
+                FROM users ORDER BY user_id
+                """;
+
+        try (PreparedStatement ps = connection.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+
+            while (rs.next()) {
+                users.add(readAccount(rs));
+            }
+        }
+        return users;
+    }
+
+    User createUser(String role, String fullName,
+                    String username, char[] password)
+            throws SQLException {
+
+        if (!"STUDENT".equals(role)
+                && !"INSTRUCTOR".equals(role)
+                && !"ADMIN".equals(role)) {
+            throw new IllegalArgumentException("Invalid role");
+        }
+
+        if (fullName == null || fullName.isBlank()
+                || username == null || username.isBlank()
+                || password == null || password.length == 0) {
+            throw new IllegalArgumentException("All fields are required");
+        }
+
+        String sql = """
+                INSERT INTO users (full_name, username, password, role)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(username) DO NOTHING
+                RETURNING user_id, full_name, username, role
+                """;
+
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, fullName.strip());
+            ps.setString(2, username.strip());
+            ps.setString(3, new String(password));
+            ps.setString(4, role);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException(
+                            "Username already exists");
+                }
+                return readAccount(rs);
+            }
+        }
+    }
+
+    void renameUser(int userId, String fullName)
+            throws SQLException {
+
+        if (fullName == null || fullName.isBlank()) {
+            throw new IllegalArgumentException("Full name is required");
+        }
+
+        String sql = "UPDATE users SET full_name = ? WHERE user_id = ?";
+
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, fullName.strip());
+            ps.setInt(2, userId);
+
+            if (ps.executeUpdate() != 1) {
+                throw new SQLException("User not found");
+            }
+        }
+    }
+
+    void deleteUser(int userId) throws SQLException {
+        String sql = "DELETE FROM users WHERE user_id = ?";
+
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+
+            if (ps.executeUpdate() != 1) {
+                throw new SQLException("User not found");
+            }
+        }
+    }    
 }

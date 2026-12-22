@@ -2,7 +2,6 @@ package edu.yu.team22;
 
 import java.sql.SQLException;
 import java.util.List;
-import java.util.Optional;
 
 public class EnrollmentService {
 
@@ -14,39 +13,37 @@ public class EnrollmentService {
         this.auth = auth;
     }
 
-    // List all available course sections
+    // Get all available sections for students
     public List<Section> listOfferings() throws SQLException {
         auth.requireRole("STUDENT");
         return db.listSections();
     }
 
-    // Calculate available seats in a section
+    // Get remaining seats in a section
     public int availableSeats(int sectionId) throws SQLException {
         auth.requireRole("STUDENT");
         return db.availableSeats(sectionId);
     }
 
-    // Register the signed-in student in a section
+    // Register current student in a section
     public Enrollment register(int sectionId) throws SQLException {
         User currentUser = auth.requireRole("STUDENT");
         int studentId = currentUser.getUserId();
 
         db.beginWrite();
         try {
-            Optional<Section> sectionOpt = db.findSection(sectionId);
-            if (sectionOpt.isEmpty()) {
+            Section section = db.findSection(sectionId).orElse(null);
+            if (section == null) {
                 throw new IllegalArgumentException("Section not found: " + sectionId);
             }
 
-            Section section = sectionOpt.get();
+            // Check if student is already enrolled in the same course
             int courseId = section.getCourse().getCourseId();
-
-            // Rule FR-12: Reject if already enrolled in any section of the same course
             if (db.hasCourseEnrollment(studentId, courseId)) {
                 throw new IllegalStateException("Already enrolled in another section of this course.");
             }
 
-            // Rule FR-11: Reject if section is full
+            // Check if there are empty seats
             if (db.availableSeats(sectionId) <= 0) {
                 throw new IllegalStateException("Section is full.");
             }
@@ -55,13 +52,16 @@ public class EnrollmentService {
             db.commit();
             return enrollment;
 
-        } catch (SQLException | RuntimeException e) {
+        } catch (SQLException e) {
+            db.rollback();
+            throw e;
+        } catch (RuntimeException e) {
             db.rollback();
             throw e;
         }
     }
 
-    // Withdraw the signed-in student from a section
+    // Withdraw current student from a section
     public void withdraw(int sectionId) throws SQLException {
         User currentUser = auth.requireRole("STUDENT");
         int studentId = currentUser.getUserId();
@@ -73,34 +73,37 @@ public class EnrollmentService {
                 throw new IllegalStateException("No active enrollment found for this section.");
             }
             db.commit();
-        } catch (SQLException | RuntimeException e) {
+        } catch (SQLException e) {
+            db.rollback();
+            throw e;
+        } catch (RuntimeException e) {
             db.rollback();
             throw e;
         }
     }
 
-    // Read signed-in student's registered sections for timetable
+    // Get current student's timetable
     public List<Section> myTimetable() throws SQLException {
         User currentUser = auth.requireRole("STUDENT");
         return db.sectionsForStudent(currentUser.getUserId());
     }
 
-    // Read sections assigned to signed-in instructor
+    // Get sections taught by current instructor
     public List<Section> mySections() throws SQLException {
         User currentUser = auth.requireRole("INSTRUCTOR");
         return db.sectionsForInstructor(currentUser.getUserId());
     }
 
-    // Read active student list after verifying instructor ownership (FR-10)
+    // Get students enrolled in a section (only for the instructor teaching it)
     public List<Student> roster(int sectionId) throws SQLException {
         User currentUser = auth.requireRole("INSTRUCTOR");
 
-        Optional<Section> sectionOpt = db.findSection(sectionId);
-        if (sectionOpt.isEmpty()) {
+        Section section = db.findSection(sectionId).orElse(null);
+        if (section == null) {
             throw new IllegalArgumentException("Section not found: " + sectionId);
         }
 
-        if (sectionOpt.get().getInstructor().getUserId() != currentUser.getUserId()) {
+        if (section.getInstructor().getUserId() != currentUser.getUserId()) {
             throw new SecurityException("Access denied: You do not teach this section.");
         }
 
